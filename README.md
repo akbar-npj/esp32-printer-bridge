@@ -1,9 +1,9 @@
 # esp32-printer-bridge
 
 Firmware for a **WT32-ETH01** that gives a wired network printer a Wi-Fi link,
-so it can sit on the LAN of the msm8916 router (`~/Projects/msm8916-openwrt-clean`,
-documented in its `Docs/Printing.md`) even though that board has no Ethernet
-port.
+so it can sit on the LAN of the msm8916 router
+([msm8916-openwrt](https://github.com/akbar-npj/msm8916-openwrt), see its
+`Docs/Printing.md`) even though that board has no Ethernet port.
 
 ```
    printer ──eth── WT32-ETH01 (Wi-Fi station) ~~~~ mifib-v12 (AP, 192.168.8.1)
