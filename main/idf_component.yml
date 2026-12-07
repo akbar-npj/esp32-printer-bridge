@@ -1,0 +1,9 @@
+## IDF Component Manager Manifest File
+##
+## Both helper components (ethernet_init, dns_server) are vendored under
+## components/, so the build needs no network access and does not depend on
+## IDF's example directory layout. esp_tinyusb is only used by the USB-NCM
+## variant, which this project does not build (see sdkconfig.defaults).
+
+dependencies:
+  idf: ">=5.2"

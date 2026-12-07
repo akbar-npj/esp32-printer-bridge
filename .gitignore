@@ -1,0 +1,9 @@
+# Build output and generated configuration. Everything here is reproducible
+# from the sources plus sdkconfig.defaults.
+build/
+sdkconfig
+sdkconfig.old
+managed_components/
+dependencies.lock
+.vscode/
+*.bin

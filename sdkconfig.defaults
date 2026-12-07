@@ -1,0 +1,25 @@
+# WT32-ETH01: ESP32 with a LAN8720 PHY, 4 MB flash.
+#
+# Wiring on this board: MDC GPIO 23, MDIO GPIO 18, PHY address 1, PHY supply
+# gated on GPIO 16, no PHY reset line, and the 50 MHz RMII clock is fed *into*
+# GPIO 0 by the PHY (EMAC_CLK_EXT_IN, the driver default). GPIO 2 carries the
+# status LED, so the "reconfigure" button is disabled.
+
+CONFIG_IDF_TARGET="esp32"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# Wired interface = Ethernet; WiFi credentials come from the setup web page
+# served on the Ethernet port (http://wifi.settings).
+CONFIG_EXAMPLE_WIRED_INTERFACE_IS_ETHERNET=y
+CONFIG_EXAMPLE_WIFI_CONFIGURATION_MANUAL=y
+
+# LAN8720 wiring.
+CONFIG_EXAMPLE_ETH_PHY_LAN87XX=y
+CONFIG_EXAMPLE_ETH_MDC_GPIO=23
+CONFIG_EXAMPLE_ETH_MDIO_GPIO=18
+CONFIG_EXAMPLE_ETH_PHY_ADDR=1
+CONFIG_EXAMPLE_ETH_PHY_RST_GPIO=-1
+CONFIG_EXAMPLE_ETH_PHY_POWER_GPIO=16
+
+# GPIO 2 is the LED on this board, not a button.
+CONFIG_EXAMPLE_RECONFIGURE_BUTTON=0
