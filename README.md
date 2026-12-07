@@ -106,6 +106,13 @@ tools/
   build.sh  flash.sh
 ```
 
-Upstream: `examples/network/sta2eth`, ESP-IDF 5.5.4. Keep changes to
-`components/ethernet_init` and `sdkconfig.defaults` minimal so the sources stay
-diffable against a future IDF release.
+Upstream: `examples/network/sta2eth`, ESP-IDF 5.5.4. Changes against it, all
+kept small so the sources stay diffable against a future IDF release:
+
+- `sdkconfig.defaults` — WT32-ETH01 board settings.
+- `components/ethernet_init` — PHY power GPIO (`Kconfig.projbuild` and
+  `ethernet_init.c`).
+- `main/idf_component.yml` — drops the two `${IDF_PATH}/examples/...` path
+  dependencies, because both components are vendored.
+- `main/CMakeLists.txt` — names `ethernet_init dns_server` in `PRIV_REQUIRES`,
+  which the managed dependencies used to do implicitly.

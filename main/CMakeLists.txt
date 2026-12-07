@@ -10,9 +10,13 @@ else()
     set(wired_iface usb_ncm_iface.c)
 endif()
 
+# ethernet_init and dns_server are vendored under components/, so unlike the
+# upstream example (which pulls them in through idf_component.yml) they have to
+# be named here or the headers are not on the include path.
 idf_component_register(SRCS sta2eth_main.c
                             ${wired_iface}
                             ${config_method}
                        PRIV_REQUIRES esp_wifi esp_timer esp_eth esp_http_server
                                      nvs_flash esp_driver_gpio wifi_provisioning
+                                     ethernet_init dns_server
                        INCLUDE_DIRS "")

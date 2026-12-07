@@ -15,6 +15,15 @@ idf.py build
 `tools/build.sh` and `tools/flash.sh` do the PATH setup and the sourcing for
 you; use those rather than exporting by hand.
 
+### The first build is slow
+
+A `--depth 1` clone of IDF does **not** shallow-clone its submodules, and the
+build initialises them on demand: `components/esp_wifi/lib` alone is 2.6 GB of
+history and the whole set lands in `~/esp/esp-idf/.git/modules` (3 GB). The
+first `idf.py build` took **36 minutes** here, almost all of it fetching
+submodules over the network; later builds are seconds to a minute. It only
+happens once per IDF checkout.
+
 ### Why Python 3.11 is pinned
 
 The default `python3` on this machine is **3.15.2** (`~/.pyenv/shims/python3`).
