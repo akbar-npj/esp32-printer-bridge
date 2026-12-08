@@ -111,6 +111,8 @@ with another device), fall back to setup mode:
 3. Open <http://192.168.4.1/ota> and upload the image.
 4. The board reboots. Plug the printer back in.
 
+Full procedure, verification and recovery: **[docs/UPDATING.md](docs/UPDATING.md)**.
+
 ## Wi-Fi setup
 
 With no stored credentials the board brings up a temporary setup access point,
@@ -152,6 +154,7 @@ components/
   ethernet_init/        vendored; + PHY power GPIO support
   dns_server/           vendored; captive-portal DNS for the setup page
 docs/
+  UPDATING.md           build, OTA over the LAN, verification, recovery
   TOOLCHAIN.md          IDF install, Python pinning, PlatformIO removal
   UPSTREAM-EXAMPLE.md   the example's own README, for provenance
 tools/
