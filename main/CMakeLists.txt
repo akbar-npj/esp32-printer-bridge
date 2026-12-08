@@ -18,5 +18,5 @@ idf_component_register(SRCS sta2eth_main.c
                             ${config_method}
                        PRIV_REQUIRES esp_wifi esp_timer esp_eth esp_http_server
                                      nvs_flash esp_driver_gpio wifi_provisioning
-                                     ethernet_init dns_server
+                                     app_update ethernet_init dns_server
                        INCLUDE_DIRS "")

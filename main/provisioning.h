@@ -20,3 +20,11 @@ bool is_provisioned(void);
  * @return ESP_OK if provisioning started
  */
 esp_err_t start_provisioning(EventGroupHandle_t *flags, int success_bit, int fail_bit);
+
+/**
+ * @brief Start only the configuration web server (no setup AP, no DNS)
+ * @param flags Event flags to set when new credentials are submitted
+ * @param success_bit bit set in the event flags on success
+ * @return ESP_OK if the server started
+ */
+esp_err_t start_management_server(EventGroupHandle_t *flags, int success_bit);

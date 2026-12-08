@@ -15,10 +15,11 @@
 #include "esp_eth_netif_glue.h"
 
 /**
- *  Disable promiscuous mode on Ethernet interface by setting this macro to 0
- *  if disabled, we'd have to rewrite MAC addressed in frames with the actual Eth interface MAC address
- *  - this results in better throughput
- *  - might cause ARP conflicts if the PC is also connected to the same AP with another NIC
+ *  Promiscuous mode makes the Ethernet port accept frames addressed to any MAC.
+ *  It is required here: the bridged device answers an ARP request from another
+ *  LAN host by unicasting the reply straight to that host's MAC, not to ours,
+ *  and a filtered receiver would silently drop it.
+ *  The MAC rewrites below stay active either way.
  */
 #define ETH_BRIDGE_PROMISCUOUS  CONFIG_EXAMPLE_ETHERNET_USE_PROMISCUOUS
 
@@ -142,21 +143,42 @@ static void update_udp_checksum(uint16_t *udp_header, uint16_t* ip_header)
 }
 #endif // MODIFY_DHCP_MSGS
 
+static uint8_t eth_nic_mac[6] = {};
+static bool eth_nic_mac_found = false;
+static uint8_t ap_mac[6] = {};
+static bool ap_mac_found = false;
+
+void mac_spoof_state(uint8_t nic[6], bool *nic_found, uint8_t ap[6], bool *ap_found,
+                     uint8_t own[6])
+{
+    memcpy(nic, eth_nic_mac, 6);
+    *nic_found = eth_nic_mac_found;
+    memcpy(ap, ap_mac, 6);
+    *ap_found = ap_mac_found;
+    memcpy(own, s_eth_mac, 6);
+}
+
 void mac_spoof(mac_spoof_direction_t direction, uint8_t *buffer, uint16_t len, uint8_t own_mac[6])
 {
     if (!s_ethernet_is_connected) {
         return;
     }
-    static uint8_t eth_nic_mac[6] = {};
-    static bool eth_nic_mac_found = false;
-#if !ETH_BRIDGE_PROMISCUOUS
-    static uint8_t ap_mac[6] = {};
-    static bool ap_mac_found = false;
-#endif
     uint8_t *dest_mac = buffer;
     uint8_t *src_mac = buffer + 6;
     uint8_t *eth_type = buffer + 12;
     if (eth_type[0] == 0x08) {      // support only IPv4
+        /*
+         * Learn the bridged device's address from any frame it sends.  The
+         * DHCP DISCOVER below is not enough: a device that already holds a
+         * lease may not send one for hours, and until the address is known
+         * every frame for it is sent to the station MAC and dropped by the
+         * device's own receive filter.
+         */
+        if (!eth_nic_mac_found && direction == FROM_WIRED && !(src_mac[0] & 0x01) &&
+                (src_mac[0] | src_mac[1] | src_mac[2] | src_mac[3] | src_mac[4] | src_mac[5])) {
+            eth_nic_mac_found = true;
+            memcpy(eth_nic_mac, src_mac, 6);
+        }
         // try to find NIC HW address (look for DHCP discovery packet)
         if ( (!eth_nic_mac_found || (MODIFY_DHCP_MSGS)) && direction == FROM_WIRED && eth_type[1] == 0x00) {  // ETH IP4
             uint8_t *ip_header = eth_type + 2;
@@ -166,7 +188,8 @@ void mac_spoof(mac_spoof_direction_t direction, uint8_t *buffer, uint16_t len, u
                 if (memcmp(udp_header, dhcp_ports, sizeof(dhcp_ports)) == 0) {
                     uint8_t *dhcp_magic = udp_header + DHCP_MACIG_COOKIE_OFFSET;
                     const uint8_t dhcp_type[] = DHCP_COOKIE_WITH_PKT_TYPE(DHCP_DISCOVER);
-                    if (!eth_nic_mac_found && memcmp(dhcp_magic, dhcp_type, sizeof(dhcp_type)) == 0) {
+                    if (memcmp(dhcp_magic, dhcp_type, sizeof(dhcp_type)) == 0) {
+                        /* A new DISCOVER also means a new/replaced device. */
                         eth_nic_mac_found = true;
                         memcpy(eth_nic_mac, src_mac, 6);
                     }
@@ -235,22 +258,16 @@ void mac_spoof(mac_spoof_direction_t direction, uint8_t *buffer, uint16_t len, u
             if (eth_nic_mac_found && direction == FROM_WIRED && memcmp(arp, eth_nic_mac, 6) == 0) {
                 /* updates senders HW address to our wireless */
                 memcpy(arp, own_mac, 6);
-#if !ETH_BRIDGE_PROMISCUOUS
-            } else if (ap_mac_found && direction == TO_WIRED && memcmp(arp, ap_mac, 6) == 0) {
-                /* updates senders HW address to our wired */
-                memcpy(arp, s_eth_mac, 6);
-#endif // !ETH_BRIDGE_PROMISCUOUS
             }
+            /*
+             * The reverse (rewriting the AP's sender address to the Ethernet
+             * MAC) is deliberately not done: with the port in promiscuous mode
+             * the bridged device may keep the access point's real address and
+             * the frames still reach us, whereas rewriting it makes the device
+             * cache an address the AP does not answer to.
+             */
         }
         // swap HW addresses in ETH frames
-#if !ETH_BRIDGE_PROMISCUOUS
-        if (ap_mac_found && direction == FROM_WIRED && memcmp(dest_mac, s_eth_mac, 6) == 0) {
-            memcpy(dest_mac, ap_mac, 6);
-        }
-        if (ap_mac_found && direction == TO_WIRED && memcmp(src_mac, ap_mac, 6) == 0) {
-            memcpy(src_mac, s_eth_mac, 6);
-        }
-#endif // !ETH_BRIDGE_PROMISCUOUS
         if (eth_nic_mac_found && direction == FROM_WIRED && memcmp(src_mac, eth_nic_mac, 6) == 0) {
             memcpy(src_mac, own_mac, 6);
         }
@@ -290,6 +307,11 @@ esp_err_t wired_bridge_init(wired_rx_cb_t rx_cb, wired_free_cb_t free_cb)
     s_rx_cb = rx_cb;
     s_free_cb = free_cb;
     return ESP_OK;
+}
+
+bool wired_link_up(void)
+{
+    return s_ethernet_is_connected;
 }
 
 esp_err_t wired_send(void *buffer, uint16_t len, void *buff_free_arg)

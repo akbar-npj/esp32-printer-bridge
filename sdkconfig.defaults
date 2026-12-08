@@ -8,10 +8,23 @@
 CONFIG_IDF_TARGET="esp32"
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 
-# Wired interface = Ethernet; WiFi credentials come from the setup web page
-# served on the Ethernet port (http://wifi.settings).
+# Wired interface = Ethernet. With no credentials the board brings up a
+# temporary setup AP ("printer-bridge" / "printbridge") and serves the setup
+# page at http://192.168.4.1, so no Ethernet-capable host is needed.
 CONFIG_EXAMPLE_WIRED_INTERFACE_IS_ETHERNET=y
 CONFIG_EXAMPLE_WIFI_CONFIGURATION_MANUAL=y
+CONFIG_EXAMPLE_PROVISION_WIFI_AP=y
+
+# While bridging, keep a web UI reachable at a fixed address on the LAN, so
+# firmware updates and credential changes need no cable and no power cycle:
+#   curl --data-binary @build/printer_bridge.bin http://192.168.9.50/ota
+# The address must be outside the router's DHCP pool (192.168.9.100-249 here)
+# and must not be the printer's. The setup AP stays available only while the
+# board has no credentials.
+CONFIG_EXAMPLE_MANAGEMENT_NETIF=y
+CONFIG_EXAMPLE_MANAGEMENT_ADDR="192.168.9.50"
+CONFIG_EXAMPLE_MANAGEMENT_NETMASK="255.255.255.0"
+CONFIG_EXAMPLE_MANAGEMENT_AP=n
 
 # LAN8720 wiring.
 CONFIG_EXAMPLE_ETH_PHY_LAN87XX=y
@@ -26,3 +39,7 @@ CONFIG_EXAMPLE_ETH_PHY_POWER_GPIO=16
 # GPIO at 0 would attach an ANYEDGE interrupt to the RMII clock and trip the
 # interrupt watchdog.
 CONFIG_EXAMPLE_RECONFIGURE_BUTTON_ENABLED=n
+
+# The bridged device answers ARP for other LAN hosts by sending the reply
+# straight to the requester MAC, which a non-promiscuous EMAC would drop.
+CONFIG_EXAMPLE_ETHERNET_USE_PROMISCUOUS=y

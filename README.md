@@ -29,13 +29,17 @@ three-address Wi-Fi without WDS/4-address support.
 Consequences you must respect:
 
 - **Exactly one device** on the Ethernet port. No switch with several devices.
-- **The printer must use DHCP.** Both MACs are learned only by parsing DHCP
-  packets; a static-IP printer never sends any, so the bridge learns nothing
-  and silently forwards nothing. Give the printer a *static lease* on the
-  router instead (keyed to the MAC the router sees, which is the ESP32's
-  station MAC, not the printer's).
+- **The device's MAC is learned from the first frame it sends**, so a static-IP
+  printer works as well as a DHCP one. A DHCP DISCOVER refreshes it, which is
+  how a replaced printer is picked up. If you want a predictable address, give
+  the printer a *static lease* on the router keyed to the MAC the router sees
+  (the ESP32's station MAC, not the printer's).
 - **IPv4 and ARP only.** The rewrite handles `0x0800` and `0x0806`; IPv6 is
   not translated.
+- **The Ethernet port runs promiscuous.** The printer answers an ARP request
+  from another LAN host by unicasting the reply straight to that host's MAC,
+  not to the ESP32, so a filtered receiver would drop it. The MAC rewrites stay
+  active: the AP only ever sees the station MAC.
 
 ## Hardware
 
@@ -67,16 +71,63 @@ tools/flash.sh /dev/ttyUSB0    # flash + serial monitor
 
 First build takes a few minutes; after that it is incremental.
 
+## Managing the bridge on the LAN
+
+While bridging, the board also answers on its own address, **192.168.9.50** by
+default (`CONFIG_EXAMPLE_MANAGEMENT_ADDR` / `_NETMASK`). It is configured
+statically on purpose: the board and the printer share the station MAC, so a
+DHCP client here would take the printer's lease.
+
+| URL | |
+| --- | --- |
+| <http://192.168.9.50/> | Wi-Fi credentials page |
+| <http://192.168.9.50/ota> | firmware upload |
+| <http://192.168.9.50/diag> | counters, link state and the learned MACs (JSON) |
+
+Traffic for that address is handed to lwIP and everything else is bridged;
+`frame_is_for_us()` in `main/sta2eth_main.c` does the split.
+
+## Firmware update over Wi-Fi (OTA)
+
+The board has two OTA slots (`partitions.csv`), so an update writes the
+inactive slot and the old image stays as a fallback.
+
+**Over the LAN, no cable or power cycle needed:**
+
+```sh
+curl --data-binary @build/printer_bridge.bin http://192.168.9.50/ota
+```
+
+or open <http://192.168.9.50/ota> and pick `build/printer_bridge.bin`. The
+board verifies the image, switches the boot partition and reboots; it rejoins
+the router by itself.
+
+**If the board is unreachable** (wrong credentials, or the address collides
+with another device), fall back to setup mode:
+
+1. **Unplug the printer's Ethernet cable and power-cycle the board.** With no
+   link it restarts into setup mode instead of bridging nothing.
+2. Join **`printer-bridge`** (password `printbridge`).
+3. Open <http://192.168.4.1/ota> and upload the image.
+4. The board reboots. Plug the printer back in.
+
 ## Wi-Fi setup
 
-1. Power the board with a laptop plugged into its Ethernet port (instead of
-   the printer).
-2. The board runs a DHCP server and answers at <http://wifi.settings>.
+With no stored credentials the board brings up a temporary setup access point,
+so no Ethernet-capable host is needed:
+
+1. Join the Wi-Fi network **`printer-bridge`**, password **`printbridge`**.
+2. Open <http://192.168.4.1> (or <http://wifi.settings>).
 3. Enter the router's SSID and password. The board reboots and joins.
-4. Move the cable to the printer.
+
+Then move the Ethernet cable to the printer.
 
 If the stored credentials stop working, the board falls back to this setup
 mode by itself after the connection fails.
+
+To serve the setup page on the Ethernet port instead (the upstream example's
+behaviour, at `http://wifi.settings`), set
+`CONFIG_EXAMPLE_PROVISION_WIFI_AP=n`.
 
 ## Verifying from the router
 

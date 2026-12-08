@@ -16,6 +16,53 @@ menu "Example Configuration"
             prompt "Using unified provisioning"
     endchoice
 
+    config EXAMPLE_PROVISION_WIFI_AP
+        bool "Provision over a temporary Wi-Fi AP"
+        depends on EXAMPLE_WIFI_CONFIGURATION_MANUAL
+        default y
+        help
+            While the board has no Wi-Fi credentials, bring up a SoftAP so
+            it can be configured from a phone or a laptop that has no
+            Ethernet port. The Ethernet port is then unused until
+            provisioning finishes. Disable this to keep the original
+            behaviour of serving the setup page on the wired port.
+
+    config EXAMPLE_MANAGEMENT_NETIF
+        bool "Give the bridge its own address on the LAN"
+        depends on EXAMPLE_WIFI_CONFIGURATION_MANUAL
+        default y
+        help
+            Create a station netif with a fixed address and serve the web UI
+            there, so the firmware can be updated (and the credentials
+            changed) from any host on the LAN while the board bridges - no
+            cable, no power cycle, no second access point.
+
+            The address must be free and outside the router's DHCP pool: the
+            bridged device shares the station MAC, so DHCP cannot be used.
+
+    config EXAMPLE_MANAGEMENT_ADDR
+        string "Management address"
+        depends on EXAMPLE_MANAGEMENT_NETIF
+        default "192.168.9.50"
+
+    config EXAMPLE_MANAGEMENT_NETMASK
+        string "Management netmask"
+        depends on EXAMPLE_MANAGEMENT_NETIF
+        default "255.255.255.0"
+
+    config EXAMPLE_MANAGEMENT_AP
+        bool "Keep the setup AP up while bridging"
+        depends on EXAMPLE_PROVISION_WIFI_AP
+        default n
+        help
+            Leave the "printer-bridge" access point and its web server running
+            while the board is in bridge mode, as a fallback for when the LAN
+            address above is not reachable.
+
+            The AP shares the radio with the uplink, so it costs some airtime,
+            and its password is public in the README - anyone in radio range
+            who knows it can reach the update endpoint.
+
     choice EXAMPLE_PROV_SECURITY_VERSION
         bool "Protocomm security version"
         depends on EXAMPLE_WIFI_CONFIGURATION_PROVISIONING
