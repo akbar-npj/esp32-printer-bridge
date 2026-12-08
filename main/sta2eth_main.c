@@ -106,6 +106,7 @@ static esp_err_t connect_wifi(void)
 /**
  * GPIO button functionality
  */
+#if CONFIG_EXAMPLE_RECONFIGURE_BUTTON_ENABLED
 #define GPIO_INPUT          CONFIG_EXAMPLE_RECONFIGURE_BUTTON
 #define GPIO_LONG_PUSH_US   2000000  /* push for 2 seconds to reconfigure */
 
@@ -139,6 +140,7 @@ static void gpio_init(void)
     //hook isr handler for specific gpio pin
     gpio_isr_handler_add(GPIO_INPUT, gpio_isr_handler, NULL);
 }
+#endif
 
 /**
  * Application
@@ -173,7 +175,9 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_event_loop_create_default());
 
     /* Init the re-provisioning button (long-press with initiate provisioning restart) */
+#if CONFIG_EXAMPLE_RECONFIGURE_BUTTON_ENABLED
     gpio_init();
+#endif
     esp_read_mac(s_sta_mac, ESP_MAC_WIFI_STA);
 
     /* Start the application in configuration mode (to perform provisioning)

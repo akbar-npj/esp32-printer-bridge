@@ -21,5 +21,8 @@ CONFIG_EXAMPLE_ETH_PHY_ADDR=1
 CONFIG_EXAMPLE_ETH_PHY_RST_GPIO=-1
 CONFIG_EXAMPLE_ETH_PHY_POWER_GPIO=16
 
-# GPIO 2 is the LED on this board, not a button.
-CONFIG_EXAMPLE_RECONFIGURE_BUTTON=0
+# GPIO 2 is the status LED and GPIO 0 is the 50 MHz RMII clock fed in by the
+# PHY, so there is no pin left for the reconfigure button. Leaving the button
+# GPIO at 0 would attach an ANYEDGE interrupt to the RMII clock and trip the
+# interrupt watchdog.
+CONFIG_EXAMPLE_RECONFIGURE_BUTTON_ENABLED=n
