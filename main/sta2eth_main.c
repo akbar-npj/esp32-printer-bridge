@@ -18,6 +18,7 @@
 #include "esp_event.h"
 #include "esp_private/wifi.h"
 #include "esp_wifi_netif.h"
+#include "esp_app_desc.h"
 #include "nvs_flash.h"
 #include "driver/gpio.h"
 #include "provisioning.h"
@@ -208,7 +209,12 @@ int bridge_diag_json(char *buf, size_t cap)
 {
     uint8_t nic[6], ap[6], own[6];
     bool nic_found, ap_found;
-    char nic_s[18], ap_s[18], own_s[18], wdst[18], wsrc[18], esrc[18];
+    char nic_s[18], ap_s[18], own_s[18], wdst[18], wsrc[18], esrc[18], sha[13];
+    const esp_app_desc_t *app = esp_app_get_description();
+
+    for (int i = 0; i < 6; i++) {
+        snprintf(sha + 2 * i, 3, "%02x", app->app_elf_sha256[i]);
+    }
 
     mac_spoof_state(nic, &nic_found, ap, &ap_found, own);
     mac_str(nic_s, nic);
@@ -219,7 +225,8 @@ int bridge_diag_json(char *buf, size_t cap)
     mac_str(esrc, s_stats.eth_src);
 
     return snprintf(buf, cap,
-                    "{\"link\":%d,\"wifi_rx\":%lu,\"wifi_mgmt\":%lu,"
+                    "{\"version\":\"%s\",\"sha\":\"%s\",\"idf\":\"%s\","
+                    "\"link\":%d,\"wifi_rx\":%lu,\"wifi_mgmt\":%lu,"
                     "\"wifi_bridged\":%lu,\"wifi_bridge_fail\":%lu,"
                     "\"eth_rx\":%lu,\"eth_fwd\":%lu,\"eth_fwd_fail\":%lu,"
                     "\"wifi_dhcp\":%lu,\"eth_dhcp\":%lu,"
@@ -228,6 +235,7 @@ int bridge_diag_json(char *buf, size_t cap)
                     "\"wifi_dst\":\"%s\",\"wifi_src\":\"%s\",\"eth_src\":\"%s\","
                     "\"nic\":\"%s\",\"nic_found\":%d,\"ap\":\"%s\",\"ap_found\":%d,"
                     "\"own\":\"%s\"}\n",
+                    app->version, sha, app->idf_ver,
                     (int) wired_link_up(),
                     (unsigned long) s_stats.wifi_rx, (unsigned long) s_stats.wifi_mgmt,
                     (unsigned long) s_stats.wifi_bridged, (unsigned long) s_stats.wifi_bridge_fail,

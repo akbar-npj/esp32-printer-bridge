@@ -212,7 +212,7 @@ static const httpd_uri_t scan = {
 
 static esp_err_t diag_get_handler(httpd_req_t *req)
 {
-    char buf[768];
+    char buf[1024];
     int n = bridge_diag_json(buf, sizeof(buf));
     if (n < 0) {
         n = 0;

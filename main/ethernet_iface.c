@@ -273,6 +273,15 @@ void mac_spoof(mac_spoof_direction_t direction, uint8_t *buffer, uint16_t len, u
         }
         if (eth_nic_mac_found && direction == TO_WIRED && memcmp(dest_mac, own_mac, 6) == 0) {
             memcpy(dest_mac, eth_nic_mac, 6);
+        } else if (!eth_nic_mac_found && direction == TO_WIRED &&
+                   memcmp(dest_mac, own_mac, 6) == 0) {
+            /*
+             * The device's address is not known yet.  Broadcast the frame so it
+             * still reaches it, and learn the address from whatever it answers:
+             * an idle device (a printer is mostly a server) may otherwise never
+             * send a frame and stay unreachable after every reboot.
+             */
+            memset(dest_mac, 0xff, 6);
         }
     }   // IP4 section of eth-type (0x08) both ETH-IP4 and ETHARP
 }

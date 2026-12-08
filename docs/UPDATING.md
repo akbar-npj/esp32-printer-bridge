@@ -68,6 +68,9 @@ nc -w3 192.168.9.100 9100 </dev/null && echo print-ok
 
 | field | meaning |
 | --- | --- |
+| `version` | `git describe` of the tree the build system configured from; carries `-dirty` for an uncommitted tree and can lag behind the commit |
+| `sha` | first 12 hex of the ELF's SHA-256 — the authoritative build id |
+| `idf` | ESP-IDF revision the image was built against |
 | `link` | printer's Ethernet link is up |
 | `wifi_rx` | frames received from the access point |
 | `wifi_mgmt` | of those, handed to lwIP (our own address) |
@@ -79,14 +82,22 @@ nc -w3 192.168.9.100 9100 </dev/null && echo print-ok
 | `nic`, `nic_found` | the printer's MAC, once learned |
 | `own` | the board's Ethernet MAC |
 
+To confirm the update actually landed, compare `sha` with the image you built:
+
+```sh
+sha256sum build/printer_bridge.elf | cut -c1-12
+```
+
 A healthy bridge after a minute of use looks like `link:1`, `nic_found:1`,
 `wifi_bridged` and `eth_fwd` both climbing, and `*_fail` near zero (a few
 `wifi_bridge_fail` at boot are frames sent before the Ethernet link came up).
 
-**`nic_found:0` is the failure to look for.** It means no frame from the
-printer has been seen yet, so nothing can be addressed to it; every frame for
-the printer is then sent to the station MAC and dropped. It clears on the
-printer's next frame — an ARP or a DHCP DISCOVER — so ping the printer once.
+**`nic_found:0` right after a reboot is normal.** The board does not know the
+printer's MAC yet, so it broadcasts frames for the printer instead; the reply
+teaches it the address and everything is unicast from then on. The first
+packets can therefore be slow (a few hundred ms while ARP settles). If
+`nic_found` stays 0 and `eth_rx` stays 0, the printer is not sending anything
+back — check the cable and that the printer is awake.
 
 ## 5. Fallback: setup mode
 
