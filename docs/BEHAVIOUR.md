@@ -127,6 +127,50 @@ typo is the ABI). It reports the **die** temperature, ±5 °C — useful for "is
 board cooking", not for ambient. Readings outside −40…125 °C are rejected and
 `temp_c` is `null`.
 
+### Power, and why the die reads warm
+
+The board is roughly a 0.5 W load: the station in modem sleep (~35 mA at 3.3 V)
+plus the LAN8720 PHY (~40 mA), with ~500 mA spikes at boot during RF
+calibration.
+
+`CONFIG_EXAMPLE_WIFI_MODEM_SLEEP` is what makes that possible. Measured on this
+board, same traffic, only the setting changed:
+
+| | `WIFI_PS_NONE` | `WIFI_PS_MIN_MODEM` |
+| --- | --- | --- |
+| die temperature | 76.7 °C | 59–61 °C |
+| idle RTT from the LAN | ~3 ms | 38–231 ms (avg 136) |
+| OTA, 883 KB image | 8.6 s | 8.0 s |
+| ARP to the printer | reliable | reliable (5/5 probes) |
+
+The latency is the DTIM wait: unicast is buffered by the AP and delivered on
+the station's next wake. Bulk transfer is unaffected because the station stays
+awake while data is flowing.
+
+Modem sleep needs an AP that holds group-addressed traffic until the DTIM. Two
+settings matter:
+
+- `CONFIG_ESP_WIFI_SLP_DEFAULT_WAIT_BROADCAST_DATA_TIME=30` — the wcn36xx AP
+  delivers its buffered burst over tens of milliseconds. At the default 15 ms
+  the printer became **completely** unreachable in testing (the board missed
+  every ARP request); at 30 ms it is reliable.
+- The AP-side group-key fix (`msm8916-openwrt`,
+  `wcn36xx-keep-ap-group-key-in-software.patch`) is required; without it the
+  AP cannot encrypt group frames at all.
+
+Residual limit: broadcast *bursts* are still occasionally dropped — in a
+synthetic probe, 3–20 back-to-back broadcast frames were delivered roughly
+three times out of four, while single frames were delivered 5/5. ARP and DHCP
+are single frames and work; an mDNS announcement burst (printer discovery) can
+be missed. If discovery or reachability misbehaves, set
+`CONFIG_EXAMPLE_WIFI_MODEM_SLEEP=n` and reflash — that is the proven-reliable
+configuration.
+
+A die in the 70s with modem sleep on means the enclosure has no airflow — or
+that the board is fed 5 V through its linear regulator, which burns another
+~0.3 W next to the ESP32. Feeding the 3V3 pin directly from a regulated 3.3 V
+supply (1 A is ample) removes that.
+
 ## 7. Firmware update
 
 Two 1.5 MB app slots (`partitions.csv`). An update writes the inactive slot,

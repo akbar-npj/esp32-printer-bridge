@@ -36,6 +36,17 @@ CONFIG_EXAMPLE_WEB_AUTH=y
 CONFIG_EXAMPLE_WEB_USER="admin"
 CONFIG_EXAMPLE_WEB_PASSWORD="printbridge"
 
+# Modem sleep: the station wakes at each DTIM and sleeps in between (~35 mA
+# instead of ~105 mA, and a much cooler die).  This needs an AP that holds
+# group-addressed traffic until the DTIM; the wcn36xx AP used here now does
+# (msm8916-openwrt, wcn36xx-keep-ap-group-key-in-software.patch).  On an
+# unpatched AP, set this to n or the printer stops answering ARP.
+CONFIG_EXAMPLE_WIFI_MODEM_SLEEP=y
+# How long the station stays awake after a DTIM that announced group traffic.
+# The wcn36xx AP delivers the buffered burst over tens of milliseconds, not
+# the few the default 15 ms allows, so keep the maximum.
+CONFIG_ESP_WIFI_SLP_DEFAULT_WAIT_BROADCAST_DATA_TIME=30
+
 # LAN8720 wiring.
 CONFIG_EXAMPLE_ETH_PHY_LAN87XX=y
 CONFIG_EXAMPLE_ETH_MDC_GPIO=23

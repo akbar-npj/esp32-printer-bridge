@@ -221,6 +221,33 @@ static void mgmt_recompute(void)
 }
 
 /*
+ * A printer address must be a usable host on this subnet.  Broadcast matters
+ * here: a probe to 192.168.9.255 arrives with that destination, and taking it
+ * would move the board's own address and the "follow the printer's subnet"
+ * logic onto a broadcast address.
+ */
+static bool ip_is_host(const uint8_t a[4])
+{
+    if (a[0] == 0 || a[0] == 127 || a[0] >= 224) {
+        return false;               /* unspecified, loopback, multicast */
+    }
+
+    bool host_bits = false;
+    bool all_host_bits = true;
+    for (int i = 0; i < 4; i++) {
+        uint8_t host_mask = (uint8_t) ~s_net_mask[i];
+        uint8_t bits = a[i] & host_mask;
+        if (bits) {
+            host_bits = true;
+        }
+        if (bits != host_mask) {
+            all_host_bits = false;
+        }
+    }
+    return host_bits && !all_host_bits;  /* not network, not broadcast */
+}
+
+/*
  * Learn the printer's address from any IPv4 frame, and its mask/gateway from
  * a DHCP reply.  Both directions are needed: the printer's own frames carry
  * it as source, frames addressed to it carry it as destination.
@@ -240,8 +267,7 @@ static void learn_ipv4(const uint8_t *buf, uint16_t len, bool from_wired)
     }
 
     const uint8_t *cand = from_wired ? ip + 12 : ip + 16;
-    if (cand[0] != 0 && cand[0] != 127 && cand[0] < 224 &&
-            !(cand[0] == 255 && cand[1] == 255 && cand[2] == 255 && cand[3] == 255)) {
+    if (ip_is_host(cand)) {
         if (!s_printer_addr_valid || memcmp(cand, s_printer_addr, 4) != 0) {
             memcpy(s_printer_addr, cand, 4);
             s_printer_addr_valid = true;
@@ -771,16 +797,25 @@ static esp_err_t connect_wifi(bool with_ap)
 #endif
 
     /*
-     * The default (WIFI_PS_MIN_MODEM) sleeps between DTIM beacons and keeps the
-     * receiver on for only CONFIG_ESP_WIFI_SLP_DEFAULT_WAIT_BROADCAST_DATA_TIME
-     * (15 ms) after each one.  The wcn36xx AP used here does not hold group
-     * traffic back to the DTIM, it transmits broadcast at whatever instant the
-     * frame reaches the driver, so ARP requests from other hosts are missed and
-     * the printer looks unreachable.  Unicast survives because the AP buffers
-     * it and sets the TIM bit.  This board is mains powered, so keep the radio
-     * awake and stop losing broadcast.
+     * Modem sleep: wake for each DTIM, take whatever the AP buffered, sleep in
+     * between.  That is what keeps the board at ~35 mA instead of ~105 mA, and
+     * the die about 17 C cooler.
+     *
+     * It needs an AP that holds group-addressed traffic until the DTIM.  The
+     * wcn36xx AP used here sent broadcast the instant the frame reached the
+     * driver, so a sleeping station missed ARP and the printer looked
+     * unreachable.  With the AP-side group-key fix applied, single broadcast
+     * frames (ARP, DHCP) are delivered, provided the station waits long enough
+     * for the AP's buffered burst - see
+     * CONFIG_ESP_WIFI_SLP_DEFAULT_WAIT_BROADCAST_DATA_TIME in
+     * sdkconfig.defaults.  Broadcast bursts are still occasionally dropped;
+     * docs/BEHAVIOUR.md has the measurements.
      */
+#if CONFIG_EXAMPLE_WIFI_MODEM_SLEEP
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_MIN_MODEM));
+#else
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
+#endif
 
     wifi_config_t wifi_cfg;
     if (esp_wifi_get_config(WIFI_IF_STA, &wifi_cfg) != ESP_OK) {

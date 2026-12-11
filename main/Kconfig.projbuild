@@ -68,6 +68,34 @@ menu "Example Configuration"
             Keep this outside the router's DHCP pool and away from the
             printer's address.
 
+    config EXAMPLE_WIFI_MODEM_SLEEP
+        bool "Let the Wi-Fi station sleep between DTIM beacons"
+        default y
+        help
+            Keep the station in WIFI_PS_MIN_MODEM: it wakes for each DTIM
+            beacon, collects whatever the access point buffered (unicast for
+            the printer, and group-addressed frames such as ARP) and sleeps in
+            between.  This is the difference between roughly 105 mA and 35 mA
+            at 3.3 V, and about 10-15 C on the die.
+
+            It requires an access point that actually holds group-addressed
+            traffic until the DTIM, and a long enough
+            ESP_WIFI_SLP_DEFAULT_WAIT_BROADCAST_DATA_TIME for the AP's buffered
+            burst (30 ms here; at 15 ms the printer went unreachable).  The
+            wcn36xx AP used with this board sent broadcast whenever the frame
+            reached the driver, so a sleeping station missed ARP and the
+            printer looked unreachable.  With the AP-side fix applied
+            (msm8916-openwrt, wcn36xx-keep-ap-group-key-in-software.patch) the
+            critical path works: ARP and DHCP are single frames and are
+            delivered reliably, while occasional broadcast bursts (mDNS
+            announcements) are still dropped.  Measured: 76.7 -> 60 C, idle
+            RTT 3 -> 136 ms, OTA throughput unchanged.
+
+            Set this to 'n' on an unpatched access point, or if discovery or
+            reachability misbehaves.  The board then keeps the receiver on
+            permanently (WIFI_PS_NONE), which costs about 70 mA and a
+            noticeably hotter die.
+
     config EXAMPLE_WEB_AUTH
         bool "Password-protect the web server"
         default y
