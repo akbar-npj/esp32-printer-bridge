@@ -22,9 +22,19 @@ CONFIG_EXAMPLE_PROVISION_WIFI_AP=y
 # and must not be the printer's. The setup AP stays available only while the
 # board has no credentials.
 CONFIG_EXAMPLE_MANAGEMENT_NETIF=y
+# .50 is the fallback before the printer's lease is seen; afterwards the
+# network part follows the printer (192.168.9.0/24 -> 192.168.9.50,
+# 192.168.20.0/24 -> 192.168.20.50).
 CONFIG_EXAMPLE_MANAGEMENT_ADDR="192.168.9.50"
 CONFIG_EXAMPLE_MANAGEMENT_NETMASK="255.255.255.0"
+CONFIG_EXAMPLE_MANAGEMENT_HOST=50
 CONFIG_EXAMPLE_MANAGEMENT_AP=n
+
+# The web UI (dashboard, status JSON, OTA) asks for a password.  Change it
+# from the dashboard after the first login; it is stored in NVS.
+CONFIG_EXAMPLE_WEB_AUTH=y
+CONFIG_EXAMPLE_WEB_USER="admin"
+CONFIG_EXAMPLE_WEB_PASSWORD="printbridge"
 
 # LAN8720 wiring.
 CONFIG_EXAMPLE_ETH_PHY_LAN87XX=y

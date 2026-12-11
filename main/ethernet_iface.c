@@ -36,6 +36,12 @@ static uint8_t s_eth_mac[6];
 static wired_rx_cb_t s_rx_cb = NULL;
 static wired_free_cb_t s_free_cb = NULL;
 
+/* Addresses learned from the bridged device, used by mac_spoof(). */
+static uint8_t eth_nic_mac[6] = {};
+static bool eth_nic_mac_found = false;
+static uint8_t ap_mac[6] = {};
+static bool ap_mac_found = false;
+
 /**
  * @brief Event handler for Ethernet events
  */
@@ -66,6 +72,13 @@ void eth_event_handler(void *arg, esp_event_base_t event_base,
             esp_netif_dhcps_stop(netif);
         }
         s_ethernet_is_connected = false;
+        /*
+         * Forget the learned device.  The printer may come back with a new
+         * NIC (or be replaced), and a stale address would send every frame to
+         * the wrong MAC.  With no address known, frames are broadcast until
+         * the device answers, which is how it is learned again.
+         */
+        eth_nic_mac_found = false;
         break;
     case ETHERNET_EVENT_START:
         ESP_LOGI(TAG, "Ethernet Started");
@@ -142,11 +155,6 @@ static void update_udp_checksum(uint16_t *udp_header, uint16_t* ip_header)
     ptr[3] = htons(~sum);   // update the UDP header with the new checksum
 }
 #endif // MODIFY_DHCP_MSGS
-
-static uint8_t eth_nic_mac[6] = {};
-static bool eth_nic_mac_found = false;
-static uint8_t ap_mac[6] = {};
-static bool ap_mac_found = false;
 
 void mac_spoof_state(uint8_t nic[6], bool *nic_found, uint8_t ap[6], bool *ap_found,
                      uint8_t own[6])
@@ -288,7 +296,9 @@ void mac_spoof(mac_spoof_direction_t direction, uint8_t *buffer, uint16_t len, u
 
 static esp_err_t wired_recv(esp_eth_handle_t eth_handle, uint8_t *buffer, uint32_t len, void *priv)
 {
-    esp_err_t ret = s_rx_cb(buffer, len, buffer);
+    /* A frame can arrive as soon as the driver starts, before the bridge has
+     * registered its callback.  Drop it rather than dereference NULL. */
+    esp_err_t ret = s_rx_cb ? s_rx_cb(buffer, len, buffer) : ESP_OK;
     free(buffer);
     return ret;
 }
@@ -312,9 +322,9 @@ esp_err_t wired_bridge_init(wired_rx_cb_t rx_cb, wired_free_cb_t free_cb)
 #endif
     ESP_ERROR_CHECK(esp_eth_ioctl(s_eth_handle, ETH_CMD_G_MAC_ADDR, &s_eth_mac));
     ESP_ERROR_CHECK(esp_event_handler_register(ETH_EVENT, ESP_EVENT_ANY_ID, eth_event_handler, NULL));
-    ESP_ERROR_CHECK(esp_eth_start(s_eth_handle));
     s_rx_cb = rx_cb;
     s_free_cb = free_cb;
+    ESP_ERROR_CHECK(esp_eth_start(s_eth_handle));
     return ESP_OK;
 }
 

@@ -41,14 +41,54 @@ menu "Example Configuration"
             bridged device shares the station MAC, so DHCP cannot be used.
 
     config EXAMPLE_MANAGEMENT_ADDR
-        string "Management address"
+        string "Management address (fallback)"
         depends on EXAMPLE_MANAGEMENT_NETIF
         default "192.168.9.50"
+        help
+            Address used until the printer's DHCP lease is seen.  Once the
+            board learns the printer's network it replaces the network part
+            with the one below, so this only matters before the printer is
+            online (or on a network where the printer has a static address).
 
     config EXAMPLE_MANAGEMENT_NETMASK
-        string "Management netmask"
+        string "Management netmask (fallback)"
         depends on EXAMPLE_MANAGEMENT_NETIF
         default "255.255.255.0"
+
+    config EXAMPLE_MANAGEMENT_HOST
+        int "Management address host octet"
+        depends on EXAMPLE_MANAGEMENT_NETIF
+        range 1 254
+        default 50
+        help
+            Last octet of the board's own address.  The network part is
+            learned from the printer's DHCP traffic, so the board follows
+            the LAN when the subnet changes (192.168.9.0/24 ->
+            192.168.20.0/24 moves the board from .9.50 to .20.50).
+            Keep this outside the router's DHCP pool and away from the
+            printer's address.
+
+    config EXAMPLE_WEB_AUTH
+        bool "Password-protect the web server"
+        default y
+        help
+            Require HTTP Basic authentication for the dashboard, the status
+            JSON and the OTA endpoint.  The password is stored in NVS and can
+            be changed on the dashboard.  Basic auth is not encryption: the
+            credentials are base64 over plain HTTP.
+
+    config EXAMPLE_WEB_USER
+        string "Web user name"
+        depends on EXAMPLE_WEB_AUTH
+        default "admin"
+
+    config EXAMPLE_WEB_PASSWORD
+        string "Web password (default)"
+        depends on EXAMPLE_WEB_AUTH
+        default "printbridge"
+        help
+            Used until a password is saved from the dashboard.  The change
+            form requires at least 8 characters.
 
     config EXAMPLE_MANAGEMENT_AP
         bool "Keep the setup AP up while bridging"
