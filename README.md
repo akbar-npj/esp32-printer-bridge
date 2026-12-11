@@ -98,6 +98,19 @@ The web server asks for a password (HTTP Basic auth). Default login is
 NVS. Basic auth is a lock, not a TLS tunnel: the credentials are base64 over
 plain HTTP.
 
+**NVS wins over the build.** `CONFIG_EXAMPLE_WEB_USER` and
+`CONFIG_EXAMPLE_WEB_PASSWORD` only supply the fallback used while NVS has no
+saved value. Once a password is changed from the dashboard, editing those
+options and reflashing does **not** change it — and an OTA update does not
+either, because it only rewrites the app slot. To go back to the defaults,
+change it on the dashboard again, or erase NVS:
+
+```sh
+python -m esptool --chip esp32 -p /dev/ttyUSB0 erase_region 0x9000 0x6000
+```
+
+That also clears the Wi-Fi credentials and the saved host octet.
+
 Traffic for that address is handed to lwIP and everything else is bridged;
 `frame_is_for_us()` in `main/sta2eth_main.c` does the split.
 
