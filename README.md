@@ -73,19 +73,77 @@ First build takes a few minutes; after that it is incremental.
 
 ## Managing the bridge on the LAN
 
-While bridging, the board also answers on its own address, **192.168.9.50** by
-default (`CONFIG_EXAMPLE_MANAGEMENT_ADDR` / `_NETMASK`). It is configured
-statically on purpose: the board and the printer share the station MAC, so a
-DHCP client here would take the printer's lease.
+While bridging, the board answers on its own address on the printer's subnet:
+**`<network>.50`** by default (`CONFIG_EXAMPLE_MANAGEMENT_HOST`). The network
+part is learned from the printer's DHCP traffic, so the address follows the
+LAN when the subnet changes:
+
+| LAN | board |
+| --- | --- |
+| `192.168.9.0/24` | `192.168.9.50` |
+| `192.168.20.0/24` | `192.168.20.50` |
+
+It is static in shape on purpose: the board and the printer share the station
+MAC, so a DHCP client here would take the printer's lease.
 
 | URL | |
 | --- | --- |
-| <http://192.168.9.50/> | Wi-Fi credentials page |
-| <http://192.168.9.50/ota> | firmware upload |
-| <http://192.168.9.50/diag> | counters, link state and the learned MACs (JSON) |
+| `http://<address>/` | dashboard: Wi-Fi, printer, temperature, uptime |
+| `http://<address>/ota` | firmware upload, with a progress bar |
+| `http://<address>/api/status` | status JSON (the dashboard polls this) |
+| `http://<address>/diag` | counters, link state and the learned MACs (JSON) |
+
+The web server asks for a password (HTTP Basic auth). Default login is
+**`admin` / `printbridge`**; change it on the dashboard, where it is stored in
+NVS. Basic auth is a lock, not a TLS tunnel: the credentials are base64 over
+plain HTTP.
 
 Traffic for that address is handed to lwIP and everything else is bridged;
 `frame_is_for_us()` in `main/sta2eth_main.c` does the split.
+
+For the full "what happens if…" reference — address learning, the setup AP
+policy, printer power timing, `/diag` fields and the limits — see
+**[docs/BEHAVIOUR.md](docs/BEHAVIOUR.md)**.
+
+### Temperature
+
+The WT32-ETH01 is a plain ESP32, which IDF's `temperature_sensor` driver does
+not support. The dashboard reads the PHY-owned sensor through the legacy
+`temprature_sens_read()` instead. That is the **die** temperature (±5 °C), not
+the ambient air; it is meant for "is the board cooking?", not for calibration.
+
+### Printer power timing
+
+The board does not depend on the printer being on first:
+
+- **Printer on 2 minutes after the board:** the board stays in bridge mode and
+  waits for the link. When the printer powers up, the link comes up, bridging
+  starts and the printer gets a DHCP lease. (The old behaviour restarted into
+  setup mode after 3 s and left the printer stranded; that is gone.)
+- **Printer off for 5 minutes:** the Wi-Fi link is unaffected and the board
+  stays on the LAN. When the printer returns, the link comes back and it gets a
+  lease again. The learned Ethernet MAC is dropped on link-down, so a
+  replacement printer is picked up as well.
+- **Printer off at boot:** the board still joins the router and waits at its LAN
+  address. It does not start the setup AP and does not leave bridge mode, so
+  plugging the printer in later still works.
+
+### When the setup AP runs
+
+The setup AP is a fallback for a missing **uplink**, never a reaction to the
+printer:
+
+| Situation | Uplink | Setup AP |
+| --- | --- | --- |
+| Normal boot, router reachable | joins, `x.x.x.50` | off |
+| Printer off, router reachable | joins, `x.x.x.50` | off (the board waits for the printer) |
+| Router off / wrong credentials | keeps retrying | **on** about 30 s after power-on, at `192.168.4.1` |
+| Router comes back while the AP is up | joins | off, the web UI moves back to the LAN |
+
+The station keeps retrying on its own, so a router that reboots does not need a
+power cycle. The 20 s grace period keeps a normal roam or a brief router reboot
+from flapping the AP.
+
 
 ## Firmware update over Wi-Fi (OTA)
 
@@ -95,21 +153,25 @@ inactive slot and the old image stays as a fallback.
 **Over the LAN, no cable or power cycle needed:**
 
 ```sh
-curl --data-binary @build/printer_bridge.bin http://192.168.9.50/ota
+curl -u admin:printbridge --data-binary @build/printer_bridge.bin \
+     http://192.168.9.50/ota
 ```
 
-or open <http://192.168.9.50/ota> and pick `build/printer_bridge.bin`. The
-board verifies the image, switches the boot partition and reboots; it rejoins
-the router by itself.
+or open `http://<address>/ota` and pick `build/printer_bridge.bin`. The board
+verifies the image, switches the boot partition and reboots; it rejoins the
+router by itself.
 
-**If the board is unreachable** (wrong credentials, or the address collides
-with another device), fall back to setup mode:
+**If the board is unreachable** (wrong password, wrong credentials, or the
+address collides with another device), fall back to setup mode:
 
-1. **Unplug the printer's Ethernet cable and power-cycle the board.** With no
-   link it restarts into setup mode instead of bridging nothing.
+1. **Power-cycle the board with the router off, or just wait.** Once the uplink
+   has been down for about 30 s the board raises the setup AP by itself. It
+   stays in bridge mode and keeps retrying the router, so the printer is still
+   bridged as soon as the router returns.
 2. Join **`printer-bridge`** (password `printbridge`).
-3. Open <http://192.168.4.1/ota> and upload the image.
-4. The board reboots. Plug the printer back in.
+3. Open <http://192.168.4.1/ota>, log in (default `admin` / `printbridge`) and
+   upload the image.
+4. The board reboots and rejoins the router; the AP goes away.
 
 Full procedure, verification and recovery: **[docs/UPDATING.md](docs/UPDATING.md)**.
 
@@ -119,13 +181,15 @@ With no stored credentials the board brings up a temporary setup access point,
 so no Ethernet-capable host is needed:
 
 1. Join the Wi-Fi network **`printer-bridge`**, password **`printbridge`**.
-2. Open <http://192.168.4.1> (or <http://wifi.settings>).
+2. Open <http://192.168.4.1> (or <http://wifi.settings>). Log in with the web
+   password (default `admin` / `printbridge`).
 3. Enter the router's SSID and password. The board reboots and joins.
 
 Then move the Ethernet cable to the printer.
 
-If the stored credentials stop working, the board falls back to this setup
-mode by itself after the connection fails.
+If the stored credentials stop working, the board raises the same setup AP by
+itself once the uplink has been down for about 30 s; fix the credentials there and it
+returns to the LAN.
 
 To serve the setup page on the Ethernet port instead (the upstream example's
 behaviour, at `http://wifi.settings`), set
@@ -154,6 +218,7 @@ components/
   ethernet_init/        vendored; + PHY power GPIO support
   dns_server/           vendored; captive-portal DNS for the setup page
 docs/
+  BEHAVIOUR.md          what happens if…: addressing, AP policy, timing, /diag
   UPDATING.md           build, OTA over the LAN, verification, recovery
   TOOLCHAIN.md          IDF install, Python pinning, PlatformIO removal
   UPSTREAM-EXAMPLE.md   the example's own README, for provenance

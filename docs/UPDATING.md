@@ -4,10 +4,13 @@ The board normally runs with the printer attached and has no USB cable, so the
 update path is over Wi-Fi: build, POST the image to the board's own LAN
 address, wait for it to reboot. No cable, no power cycle, no setup AP.
 
-There is one rule: **the update endpoint is only reachable while the board is
-bridging**, i.e. while the printer's Ethernet cable is connected. With no link
-the board restarts into setup mode instead of bridging nothing (see
-`app_main()`), and the LAN address does not answer.
+The board no longer leaves bridge mode when the printer is missing. It keeps
+the management web UI on the LAN, and only raises the setup AP
+(`printer-bridge`) when the **uplink** is gone — never because the printer is
+off. A board that cannot reach the router keeps retrying and brings the AP up
+after about 30 s; it takes the AP down again as soon as the station associates. The
+LAN address is the board's own address on the printer's subnet, `<network>.50`
+by default; it follows a subnet change automatically (see the README).
 
 ## 1. Build
 
@@ -43,13 +46,16 @@ misbehaves (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE` is off) — see *Recovery*.
 
 ## 3. Upload over the LAN
 
-The board answers on `192.168.9.50` (`CONFIG_EXAMPLE_MANAGEMENT_ADDR`).
+The board answers on its management address, `<network>.50` (here
+`192.168.9.50`). The web server uses HTTP Basic auth; the default login is
+`admin` / `printbridge`.
 
 ```sh
-curl --data-binary @build/printer_bridge.bin http://192.168.9.50/ota
+curl -u admin:printbridge --data-binary @build/printer_bridge.bin \
+     http://192.168.9.50/ota
 ```
 
-or open <http://192.168.9.50/ota> in a browser and pick the file.
+or open <http://192.168.9.50/ota> in a browser, log in, and pick the file.
 
 A successful upload prints `Update OK, rebooting...` and the board restarts
 about 1.5 s later. It rejoins the router by itself and is back at `.50` within
@@ -59,7 +65,7 @@ board is still running the old image; check that `.50` answers before retrying.
 ## 4. Verify
 
 ```sh
-curl -s http://192.168.9.50/diag
+curl -s -u admin:printbridge http://192.168.9.50/diag
 ping -c3 192.168.9.100
 nc -w3 192.168.9.100 9100 </dev/null && echo print-ok
 ```
@@ -71,6 +77,12 @@ nc -w3 192.168.9.100 9100 </dev/null && echo print-ok
 | `version` | `git describe` of the tree the build system configured from; carries `-dirty` for an uncommitted tree and can lag behind the commit |
 | `sha` | first 12 hex of the ELF's SHA-256 — the authoritative build id |
 | `idf` | ESP-IDF revision the image was built against |
+| `uptime` | seconds since boot |
+| `temp_c` | die temperature from the PHY sensor, or `null` |
+| `wifi`, `ssid`, `rssi`, `channel` | uplink state |
+| `mgmt_ip`, `host` | the board's LAN address and the configured host octet |
+| `printer_ip`, `printer_known` | the address learned from the printer's traffic |
+| `free_heap` | bytes free on the heap |
 | `link` | printer's Ethernet link is up |
 | `wifi_rx` | frames received from the access point |
 | `wifi_mgmt` | of those, handed to lwIP (our own address) |
@@ -101,14 +113,16 @@ back — check the cable and that the printer is awake.
 
 ## 5. Fallback: setup mode
 
-Use this if `.50` does not answer: wrong credentials, an address collision, or
-a board that came up with no link.
+Use this if the management address does not answer: wrong web password, an
+address collision, or a board whose router is unreachable.
 
-1. Unplug the printer's Ethernet cable and power-cycle the board. With no link
-   it restarts into setup mode instead of bridging nothing.
+1. Wait ~30 s for the setup AP to appear (the station has to fail its retries
+   first). No power cycle and no cable juggling needed: the board stays in
+   bridge mode and keeps retrying the router the whole time.
 2. Join **`printer-bridge`**, password **`printbridge`**.
-3. Open <http://192.168.4.1/ota>, upload the image.
-4. The board reboots. Plug the printer back in.
+3. Open <http://192.168.4.1/ota>, log in (default `admin` / `printbridge`),
+   upload the image.
+4. The board reboots, rejoins the router and the AP goes away.
 
 The same page at <http://192.168.4.1/> sets new Wi-Fi credentials.
 
@@ -133,8 +147,8 @@ management address failed to come up.
 The board keeps the previous image for one generation, but nothing switches
 back automatically. In order of preference:
 
-1. **Upload a good image over the LAN** — the usual case, if `.50` still
-   answers.
+1. **Upload a good image over the LAN** — the usual case, if the management
+   address still answers.
 2. **Setup mode** (section 5) — if the board boots but never joins.
 3. **USB serial** (section 6) — if it does not boot at all.
 4. **`esptool.py erase_flash` then `tools/flash.sh`** — last resort. This wipes
@@ -142,13 +156,13 @@ back automatically. In order of preference:
 
 ## Changing the management address
 
-`192.168.9.50` is a compile-time default (`CONFIG_EXAMPLE_MANAGEMENT_ADDR` in
-`sdkconfig.defaults`). `sdkconfig.defaults` only seeds a *new* `sdkconfig`, so
-to change it on an existing tree use `idf.py menuconfig` → *Example
-Configuration* → *Management netif*, or delete `sdkconfig` and rebuild. The
-address must be outside the router's DHCP pool (`192.168.9.100`–`249` here) and
-must not collide with another host: the board answers ARP for it, so a
-collision steals that host's traffic.
+The last octet is `CONFIG_EXAMPLE_MANAGEMENT_HOST` (default 50) and can be
+changed at runtime on the dashboard; it is stored in NVS. The network part is
+learned from the printer's DHCP lease, so a subnet change needs no rebuild.
+`CONFIG_EXAMPLE_MANAGEMENT_ADDR` is only the fallback used before the printer's
+lease is seen. Keep the host octet outside the router's DHCP pool
+(`192.168.9.100`–`249` here) and away from the printer's address: the board
+answers ARP for it, so a collision steals that host's traffic.
 
 The board does not use DHCP for this address on purpose — it shares the station
 MAC with the printer, so a DHCP client here would take the printer's lease.
