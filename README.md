@@ -125,14 +125,16 @@ not support. The dashboard reads the PHY-owned sensor through the legacy
 `temprature_sens_read()` instead. That is the **die** temperature (±5 °C), not
 the ambient air; it is meant for "is the board cooking?", not for calibration.
 
-The board is a ~0.5 W load: the station wakes at each DTIM and sleeps in
-between (`CONFIG_EXAMPLE_WIFI_MODEM_SLEEP`, ~35 mA), and the LAN8720 PHY adds
-~40 mA. The die measures 59–61 °C in still air with modem sleep on, against
-76.7 °C with the receiver always awake. A die in the 70s means the enclosure
-has no airflow, that modem sleep was disabled, or that the board is fed 5 V
-through its linear regulator — see
+The board is a few tenths of a watt: the station wakes at each DTIM and sleeps
+in between (`CONFIG_EXAMPLE_WIFI_MODEM_SLEEP`), the LAN8720 PHY adds ~40 mA, and
+the CPU runs at 80 MHz with its beacon code in IRAM. The die measures 59–60 °C in
+still air with modem sleep on, against 76.7 °C with the receiver always awake.
+The firmware is close to its floor at that point — a die in the 70s means the
+enclosure has no airflow, that modem sleep was disabled, or that the board is fed
+5 V through its linear regulator. See
 [docs/BEHAVIOUR.md](docs/BEHAVIOUR.md#power-and-why-the-die-reads-warm) for the
-measured trade-offs (idle latency, broadcast bursts).
+measured trade-offs (idle latency, broadcast bursts) and
+[what is left to try](docs/BEHAVIOUR.md#squeezing-the-last-degrees).
 
 ### Printer power timing
 

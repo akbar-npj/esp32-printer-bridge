@@ -141,35 +141,115 @@ board, same traffic, only the setting changed:
 | die temperature | 76.7 °C | 59–61 °C |
 | idle RTT from the LAN | ~3 ms | 38–231 ms (avg 136) |
 | OTA, 883 KB image | 8.6 s | 8.0 s |
-| ARP to the printer | reliable | reliable (5/5 probes) |
+| ARP to the printer | reliable | back-to-back only; 1/10 after idle until M2U (below) |
 
 The latency is the DTIM wait: unicast is buffered by the AP and delivered on
 the station's next wake. Bulk transfer is unaffected because the station stays
 awake while data is flowing.
 
-Modem sleep needs an AP that holds group-addressed traffic until the DTIM. Two
-settings matter:
+Modem sleep needs an AP that holds group-addressed traffic until the DTIM. Three
+things matter:
 
 - `CONFIG_ESP_WIFI_SLP_DEFAULT_WAIT_BROADCAST_DATA_TIME=30` — the wcn36xx AP
   delivers its buffered burst over tens of milliseconds. At the default 15 ms
   the printer became **completely** unreachable in testing (the board missed
-  every ARP request); at 30 ms it is reliable.
+  every ARP request); at 30 ms it is reliable. This window only matters while
+  group frames are still transmitted as group frames; with multicast-to-unicast
+  below they arrive as ordinary unicast and it stops mattering.
 - The AP-side group-key fix (`msm8916-openwrt`,
   `wcn36xx-keep-ap-group-key-in-software.patch`) is required; without it the
   AP cannot encrypt group frames at all.
+- Multicast-to-unicast (below) is required for a station that actually dozes.
 
-Residual limit: broadcast *bursts* are still occasionally dropped — in a
-synthetic probe, 3–20 back-to-back broadcast frames were delivered roughly
-three times out of four, while single frames were delivered 5/5. ARP and DHCP
-are single frames and work; an mDNS announcement burst (printer discovery) can
-be missed. If discovery or reachability misbehaves, set
-`CONFIG_EXAMPLE_WIFI_MODEM_SLEEP=n` and reflash — that is the proven-reliable
-configuration.
+### Multicast-to-unicast
+
+mac80211 can clone each ARP/IP/IPv6 group frame once per associated station and
+rewrite the destination to that station's own address, so the frame rides the
+unicast power-save path the AP already buffers. Everything is AP-side: the
+board — and any phone — just receives a normal unicast frame, encrypted with
+its own key. There is nothing to enable on the client.
+
+Measured on this board against `msm8916-openwrt` (wcn36xx, mac80211 6.12.112),
+station in `WIFI_PS_MIN_MODEM`, AP idle between probes:
+
+| | M2U off | M2U on |
+| --- | --- | --- |
+| 1 broadcast ARP after 20 s idle, ×10 | 1/10 replies | **10/10** |
+| 5 probes spaced 20 s | 0/5 replies, 2/5 frames | **5/5 replies, 5/5 frames** |
+| 30 back-to-back probes | — | **30/30** |
+| 100 UDP broadcasts at 50 ms | — | **100/100** |
+
+Enable it on the AP and reload:
+
+```sh
+uci set wireless.default_radio0.multicast_to_unicast=1
+uci commit wireless && wifi reload
+```
+
+Two details worth knowing. OpenWrt's `ap.uc` forces `ap_isolate=1` whenever the
+option is set; on a bridged AP that only removes mac80211's internal forward
+copy (it does not isolate clients), and the AP port's `hairpin_mode` is what
+lets the bridge hand the frame back to the wireless side, where the conversion
+runs. Without M2U the AP transmits group frames the instant they arrive, a
+dozing station misses them, and the printer disappears as soon as a neighbour
+entry expires — that was the 1/10 case above.
+
+If the AP cannot be configured (a hotspot or an ISP box), `CONFIG_EXAMPLE_WIFI_MODEM_SLEEP=n`
+remains the fallback: no dozing, no missed group frames, ~17 °C hotter.
 
 A die in the 70s with modem sleep on means the enclosure has no airflow — or
 that the board is fed 5 V through its linear regulator, which burns another
 ~0.3 W next to the ESP32. Feeding the 3V3 pin directly from a regulated 3.3 V
 supply (1 A is ample) removes that.
+
+### Squeezing the last degrees
+
+Once the station dozes, the firmware has very little left to give. Measured on
+this board, 18 samples at 20 s each per row, same traffic, same room:
+
+| Build | mean die |
+| --- | --- |
+| 160 MHz, beacon/TBTT code in flash | 60.0 °C |
+| 80 MHz + `CONFIG_ESP_WIFI_SLP_IRAM_OPT` | **59.2 °C** |
+| + `CONFIG_ESP_WIFI_SLP_DEFAULT_MIN_ACTIVE_TIME=20` | 59.4 °C — no change, reverted |
+
+The CPU is idle in WFI most of the time, so halving its clock is worth about a
+degree. Shortening the post-wake active window does nothing measurable, because
+the receiver is on for the beacon and the buffered burst, not for the rest of
+that window. `CONFIG_FREERTOS_HZ` is already 100 and coexistence is not built
+in (no Bluetooth), so neither has anything to give.
+
+What is left is the load, and it is mostly not the CPU. The split below is an
+estimate from the 76.7 → 59 °C drop rather than a meter reading, so treat it as
+order of magnitude:
+
+| Load | Current | Note |
+| --- | --- | --- |
+| LAN8720 PHY, 100 Mbit link | ~40 mA | fixed while the cable is in; the driver has no power-save |
+| ESP32 Wi-Fi, modem sleep, DTIM 2 / listen 3 | ~30–50 mA | wakes ~3×/s for the beacon and its buffered burst |
+| ESP32 CPU at 80 MHz, idle | ~10 mA | |
+| AMS1117, 5 V → 3.3 V | ~0.15 W of heat | only if the board is fed 5 V |
+
+That is a few tenths of a watt, which on a small board in still air is a 30–40 °C
+rise. The three things that actually move it are all outside the firmware:
+
+1. **Feed the 3V3 pin from a regulated 3.3 V supply.** Removes the regulator's
+   0.12 W. Expect 10–15 °C.
+2. **Heatsink or airflow.** Lowers the °C/W directly; 10–20 °C is typical for a
+   small stick-on heatsink on the module shield.
+3. **A bigger `listen_interval`.** 3 → 10 wakes a third as often, worth a couple
+   of degrees, at the cost of ~1 s of unicast latency.
+
+Two things do not work. Automatic light sleep is not usable while bridging: the
+EMAC takes no `ESP_PM_NO_LIGHT_SLEEP` lock and its register state does not
+survive light sleep, so frames arriving during a sleep would be lost. And
+cutting Wi-Fi TX power only helps while a print job is actually transmitting,
+which is the one time you want the link to be solid.
+
+Finally, `temprature_sens_read()` is uncalibrated. Power-cycle the board, leave
+it off for a few minutes, then read `/diag` within the first two seconds: that
+number is roughly ambient plus a small offset, and the offset is the sensor
+error. If it reads 45 °C in a 22 °C room, every reading above is 20 °C too high.
 
 ## 7. Firmware update
 
@@ -188,10 +268,12 @@ needs the setup AP or the USB serial path. Keep the last known-good `.bin`.
 | `uptime`, `temp_c`, `free_heap` | board health |
 | `wifi`, `ssid`, `rssi`, `channel` | uplink state |
 | `mgmt_ip`, `host` | the board's own address and configured host octet |
+| `lwip_ip`, `lwip_mask`, `lwip_gw` | what lwIP actually has on the management netif; `lwip_ip` differing from `mgmt_ip` means the last change has not been applied |
 | `printer_ip`, `printer_known` | address learned from the printer's traffic |
 | `link` | printer's Ethernet link is up |
 | `nic`, `nic_found` | printer's NIC MAC, once it has spoken |
 | `wifi_rx` / `wifi_bridged` / `wifi_bridge_fail` | frames from the router, forwarded, dropped |
+| `wifi_mgmt` / `wifi_arp` / `wifi_rx_err` | frames handed to lwIP, of which ARP, and how many lwIP refused (a nonzero `wifi_rx_err` with a healthy bridge means the netif is short of buffers) |
 | `eth_rx` / `eth_fwd` / `eth_fwd_fail` | frames from the printer, forwarded, dropped |
 
 Healthy after a minute: `link:1`, `nic_found:1`, `eth_rx` equal to `eth_fwd`,
