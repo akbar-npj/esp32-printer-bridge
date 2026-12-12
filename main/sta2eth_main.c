@@ -39,6 +39,7 @@ static uint8_t s_sta_mac[6];
 /* Counters for /diag; cheap enough to leave in a release build. */
 typedef struct {
     uint32_t wifi_rx, wifi_mgmt, wifi_bridged, wifi_bridge_fail;
+    uint32_t wifi_arp, wifi_rx_err;
     uint32_t eth_rx, eth_fwd, eth_fwd_fail;
     uint32_t wifi_dhcp, eth_dhcp;
     uint16_t wifi_len, eth_len;
@@ -427,8 +428,15 @@ static esp_err_t bridge_rx(esp_netif_t *netif, void *buffer, uint16_t len, void 
     }
     if (for_us) {
         s_stats.wifi_mgmt++;
+        if (len >= 42 && buf[12] == 0x08 && buf[13] == 0x06) {
+            s_stats.wifi_arp++;
+        }
         /* lwIP takes ownership of the buffer from here. */
-        return esp_netif_receive(netif, buffer, len, eb);
+        esp_err_t rx = esp_netif_receive(netif, buffer, len, eb);
+        if (rx != ESP_OK) {
+            s_stats.wifi_rx_err++;
+        }
+        return rx;
     }
 #else
     learn_ipv4(buf, len, false);
@@ -493,7 +501,20 @@ int bridge_diag_json(char *buf, size_t cap)
     bool nic_found, ap_found;
     char nic_s[18], ap_s[18], own_s[18], wdst[18], wsrc[18], esrc[18], sha[13];
     char mgmt_s[16], printer_s[16], ssid[96], temp_s[16];
+    char lwip_s[16], mask_s[16], gw_s[16];
     const esp_app_desc_t *app = esp_app_get_description();
+
+    snprintf(lwip_s, sizeof(lwip_s), "-");
+    snprintf(mask_s, sizeof(mask_s), "-");
+    snprintf(gw_s, sizeof(gw_s), "-");
+#if CONFIG_EXAMPLE_MANAGEMENT_NETIF
+    esp_netif_ip_info_t ipi;
+    if (s_mgmt_netif && esp_netif_get_ip_info(s_mgmt_netif, &ipi) == ESP_OK) {
+        ip_str(lwip_s, sizeof(lwip_s), (const uint8_t *) &ipi.ip.addr);
+        ip_str(mask_s, sizeof(mask_s), (const uint8_t *) &ipi.netmask.addr);
+        ip_str(gw_s, sizeof(gw_s), (const uint8_t *) &ipi.gw.addr);
+    }
+#endif
 
     for (int i = 0; i < 6; i++) {
         snprintf(sha + 2 * i, 3, "%02x", app->app_elf_sha256[i]);
@@ -534,9 +555,11 @@ int bridge_diag_json(char *buf, size_t cap)
                     "\"uptime\":%lu,\"temp_c\":%s,\"wifi\":%d,"
                     "\"ssid\":\"%s\",\"rssi\":%d,\"channel\":%d,"
                     "\"mgmt_ip\":\"%s\",\"host\":%u,"
+                    "\"lwip_ip\":\"%s\",\"lwip_mask\":\"%s\",\"lwip_gw\":\"%s\","
                     "\"printer_ip\":\"%s\",\"printer_known\":%d,"
                     "\"link\":%d,\"free_heap\":%lu,"
                     "\"wifi_rx\":%lu,\"wifi_mgmt\":%lu,"
+                    "\"wifi_arp\":%lu,\"wifi_rx_err\":%lu,"
                     "\"wifi_bridged\":%lu,\"wifi_bridge_fail\":%lu,"
                     "\"eth_rx\":%lu,\"eth_fwd\":%lu,\"eth_fwd_fail\":%lu,"
                     "\"wifi_dhcp\":%lu,\"eth_dhcp\":%lu,"
@@ -553,10 +576,12 @@ int bridge_diag_json(char *buf, size_t cap)
                     wifi_up ? ap_info.rssi : 0,
                     wifi_up ? ap_info.primary : 0,
                     mgmt_s, (unsigned) s_mgmt_host,
+                    lwip_s, mask_s, gw_s,
                     printer_s, (int) s_printer_addr_valid,
                     (int) wired_link_up(),
                     (unsigned long) esp_get_free_heap_size(),
                     (unsigned long) s_stats.wifi_rx, (unsigned long) s_stats.wifi_mgmt,
+                    (unsigned long) s_stats.wifi_arp, (unsigned long) s_stats.wifi_rx_err,
                     (unsigned long) s_stats.wifi_bridged, (unsigned long) s_stats.wifi_bridge_fail,
                     (unsigned long) s_stats.eth_rx, (unsigned long) s_stats.eth_fwd,
                     (unsigned long) s_stats.eth_fwd_fail,
@@ -599,6 +624,30 @@ bool bridge_set_mgmt_host(uint8_t host)
     return true;
 }
 
+/*
+ * Tell the AP that this station dozes.
+ *
+ * esp_wifi_set_ps() before connecting only stores the mode: there is no
+ * association, so no frame can carry the PM bit and the AP never learns the
+ * station sleeps.  It then transmits group-addressed frames (ARP, DHCP, mDNS)
+ * the instant they reach the driver instead of holding them for the DTIM, and
+ * a sleeping station misses them -- the printer becomes unreachable as soon
+ * as a client's ARP entry expires, even though unicast works.
+ *
+ * Called after every association: a new one resets the AP's view of this
+ * station.  The NONE step first makes it a real transition even when the mode
+ * is already MIN_MODEM, which is what the driver keys the PM=1 null frame on.
+ */
+static void announce_power_save(void)
+{
+#if CONFIG_EXAMPLE_WIFI_MODEM_SLEEP
+    esp_wifi_set_ps(WIFI_PS_NONE);
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_MIN_MODEM));
+#else
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
+#endif
+}
+
 static void event_handler(void *arg, esp_event_base_t event_base,
                           int32_t event_id, void *event_data)
 {
@@ -636,6 +685,9 @@ static void event_handler(void *arg, esp_event_base_t event_base,
         s_wifi_is_connected = true;
         xEventGroupClearBits(s_event_flags, DISCONNECTED_BIT);
         xEventGroupSetBits(s_event_flags, CONNECTED_BIT);
+
+        /* Now that there is a link, the PM bit can reach the AP. */
+        announce_power_save();
     }
 }
 
@@ -826,6 +878,7 @@ static esp_err_t connect_wifi(bool with_ap)
     EventBits_t status = xEventGroupWaitBits(s_event_flags, CONNECTED_BIT, 0, 1, 10000 / portTICK_PERIOD_MS);
     if (status & CONNECTED_BIT) {
         ESP_LOGI(TAG, "WiFi station connected successfully");
+        announce_power_save();
         return ESP_OK;
     }
     ESP_LOGE(TAG, "WiFi station connected failed");

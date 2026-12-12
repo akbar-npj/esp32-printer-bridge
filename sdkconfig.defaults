@@ -47,6 +47,20 @@ CONFIG_EXAMPLE_WIFI_MODEM_SLEEP=y
 # the few the default 15 ms allows, so keep the maximum.
 CONFIG_ESP_WIFI_SLP_DEFAULT_WAIT_BROADCAST_DATA_TIME=30
 
+# Beacon and TBTT handling runs from flash by default, so every wake pulls the
+# cache up and keeps it powered.  In IRAM it does not; IDF documents this as a
+# reduction in power-save average current for ~1.3 KB of IRAM (Wi-Fi IRAM and
+# RX IRAM are already on).
+CONFIG_ESP_WIFI_SLP_IRAM_OPT=y
+
+# 80 MHz is enough for the bridge: the EMAC does the DMA and the CPU only
+# memcpys frames, a few per second plus print bursts.  Wi-Fi requires at least
+# 80 MHz, and the die runs cooler than at 160.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_80=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=80
+CONFIG_ESP32_DEFAULT_CPU_FREQ_80=y
+CONFIG_ESP32_DEFAULT_CPU_FREQ_MHZ=80
+
 # LAN8720 wiring.
 CONFIG_EXAMPLE_ETH_PHY_LAN87XX=y
 CONFIG_EXAMPLE_ETH_MDC_GPIO=23
