@@ -210,14 +210,16 @@ this board, 18 samples at 20 s each per row, same traffic, same room:
 | Build | mean die |
 | --- | --- |
 | 160 MHz, beacon/TBTT code in flash | 60.0 °C |
-| 80 MHz + `CONFIG_ESP_WIFI_SLP_IRAM_OPT` | **59.2 °C** |
+| 80 MHz + `CONFIG_ESP_WIFI_SLP_IRAM_OPT` | 59.2 °C |
 | + `CONFIG_ESP_WIFI_SLP_DEFAULT_MIN_ACTIVE_TIME=20` | 59.4 °C — no change, reverted |
 
-The CPU is idle in WFI most of the time, so halving its clock is worth about a
-degree. Shortening the post-wake active window does nothing measurable, because
-the receiver is on for the beacon and the buffered burst, not for the rest of
-that window. `CONFIG_FREERTOS_HZ` is already 100 and coexistence is not built
-in (no Bluetooth), so neither has anything to give.
+Halving the clock buys about a degree, so the shipped build stays at 160 MHz:
+the CPU headroom is worth more than 1 °C. `CONFIG_ESP_WIFI_SLP_IRAM_OPT` is kept,
+because it costs nothing. The active-window result is the interesting one —
+shortening it does nothing measurable, because the receiver is on for the beacon
+and its buffered burst, not for the rest of the window. `CONFIG_FREERTOS_HZ` is
+already 100 and coexistence is not built in (no Bluetooth), so neither has
+anything to give.
 
 What is left is the load, and it is mostly not the CPU. The split below is an
 estimate from the 76.7 → 59 °C drop rather than a meter reading, so treat it as
@@ -287,3 +289,42 @@ before the link came up).
 - the network part of the board's address follows the printer, not the router;
 - ~30 s before the setup AP appears, 1–2 s bridging pause when it goes away;
 - no OTA rollback.
+
+## 10. Throughput and latency
+
+Measured from a Wi-Fi client (laptop → AP → board → printer), 1472-byte UDP
+datagrams sent to the printer's mDNS port, so nothing is printed and the printer
+does not answer each frame:
+
+| offered | received | bridged | bridge drops |
+| --- | --- | --- | --- |
+| 500 frames/s (6.1 Mbit/s) | 100% | 100% | 0 |
+| 600 (7.3) | 98.9% | 98.9% | 0 |
+| 750 (9.1) | 93.7% | 93.7% | 0 |
+| 800 (9.7) | 67% | 67% | 0 |
+| 1200 (14.5) | 56% | 56% | 0 |
+| 1600 (19.4) | 41% | 41% | 0 |
+
+`wifi_bridge_fail` stayed at 0 for every row, and `wifi_bridged` always equals
+what arrived: the bridge forwards everything it receives. Everything above about
+8 Mbit/s is lost **on the air**, before the board, so the practical figure is
+**7–8 Mbit/s, roughly 1 MB/s**.
+
+That is through the air twice — the client is on Wi-Fi too, so each frame crosses
+the channel once to the AP and once to the board. A wired client would see more;
+the bridge's own ceiling was never reached in these tests.
+
+The other direction behaves the same: 1000 × 1500-byte frames from the printer in
+10 s gave `eth_rx` = `eth_fwd` = 987 with no failures. The printer's own reply
+rate (ICMP, ~134/s ≈ 1.6 Mbit/s) is well below what the bridge can carry, so it,
+not the bridge, sets that number.
+
+Latency is what modem sleep costs: an idle round trip is 30–230 ms (mean 136),
+because the station only listens at its DTIM. While data is flowing it stays
+awake and the round trip falls to 4–9 ms, so a print job starts after a few
+hundred milliseconds and then streams at about 1 MB/s.
+
+One trap when testing this yourself: send to a *closed* port and the printer
+answers every frame with ICMP unreachable. At 500–900 frames/s that floods the
+return path, `eth_fwd_fail` climbs, and it looks like the bridge is dropping
+frames. It is the test.

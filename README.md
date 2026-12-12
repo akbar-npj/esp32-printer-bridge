@@ -40,6 +40,10 @@ Consequences you must respect:
   from another LAN host by unicasting the reply straight to that host's MAC,
   not to the ESP32, so a filtered receiver would drop it. The MAC rewrites stay
   active: the AP only ever sees the station MAC.
+- **About 7–8 Mbit/s, roughly 1 MB/s**, measured end-to-end from a Wi-Fi client.
+  The bridge itself dropped nothing at any rate it was offered; the ceiling is
+  the air, which the frame crosses twice. A 5 MB print job therefore takes a few
+  seconds. See [docs/BEHAVIOUR.md](docs/BEHAVIOUR.md#10-throughput-and-latency).
 
 ## Hardware
 
@@ -127,7 +131,7 @@ the ambient air; it is meant for "is the board cooking?", not for calibration.
 
 The board is a few tenths of a watt: the station wakes at each DTIM and sleeps
 in between (`CONFIG_EXAMPLE_WIFI_MODEM_SLEEP`), the LAN8720 PHY adds ~40 mA, and
-the CPU runs at 80 MHz with its beacon code in IRAM. The die measures 59–60 °C in
+the CPU runs at 160 MHz with its beacon code in IRAM. The die measures 59–60 °C in
 still air with modem sleep on, against 76.7 °C with the receiver always awake.
 The firmware is close to its floor at that point — a die in the 70s means the
 enclosure has no airflow, that modem sleep was disabled, or that the board is fed

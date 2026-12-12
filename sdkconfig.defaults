@@ -53,13 +53,13 @@ CONFIG_ESP_WIFI_SLP_DEFAULT_WAIT_BROADCAST_DATA_TIME=30
 # RX IRAM are already on).
 CONFIG_ESP_WIFI_SLP_IRAM_OPT=y
 
-# 80 MHz is enough for the bridge: the EMAC does the DMA and the CPU only
-# memcpys frames, a few per second plus print bursts.  Wi-Fi requires at least
-# 80 MHz, and the die runs cooler than at 160.
-CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_80=y
-CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=80
-CONFIG_ESP32_DEFAULT_CPU_FREQ_80=y
-CONFIG_ESP32_DEFAULT_CPU_FREQ_MHZ=80
+# 160 MHz: the bridge only memcpys frames, so 80 MHz would work, but the die
+# cost of staying at 160 is under a degree and leaves headroom for anything
+# added later.  Measured: 60.0 C at 160, 59.2 C at 80.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_160=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=160
+CONFIG_ESP32_DEFAULT_CPU_FREQ_160=y
+CONFIG_ESP32_DEFAULT_CPU_FREQ_MHZ=160
 
 # LAN8720 wiring.
 CONFIG_EXAMPLE_ETH_PHY_LAN87XX=y
